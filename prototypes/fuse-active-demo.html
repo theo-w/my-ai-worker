@@ -49,7 +49,8 @@
     平衡结论以机器自动跑的 2000 局为准(见
     <a href="../docs/idea-br-fusion-weapons-feasibility.md">补充轮十八</a>);真实机器逐帧回放见 <a href="fuse-replay.html">fuse-replay.html</a>。
     <b>这段把五个效果都演了出来,而原型现在默认只开其中三种</b>(弹射冲刺、丢烟、闪光弹):灼烧喷发与放电会把最高胜率从 15.7% 顶到 16.8%,已经关掉 ——
-    演出来是为了看全长相。
+    演出来是为了看全长相。<br>
+    下面有两个档:<b>宽松档</b>故意把堆出得密、黄机器一路往堆上走,为的是让人看清这个环;<b>真实档</b>按真跑起来的密度随机出堆(一局 12 堆左右)、机器也不专门为捡料改路线,跑出来大部分堆到点没人来、通常只有一台捡到东西 —— 这才是真实手感。两个档都是演示物料,不是新读数。
   </p>
   <div class="stage">
     <canvas id="cv" width="600" height="600"></canvas>
@@ -57,6 +58,7 @@
   </div>
   <div id="cap"></div>
   <div class="ctrl">
+    <button id="bLoose" class="on">宽松档(好看清这个环)</button><button id="bReal">真实档(按真实捡料率)</button>
     <button id="bPlay">暂停</button>
     <button id="bS05">0.5×</button><button id="bS1" class="on">1×</button><button id="bS2">2×</button><button id="bS4">4×</button>
     <button id="bTop">从头重播</button>
@@ -119,7 +121,8 @@ const SIM = (() => {
   };
   const 背面 = (from, to) => Math.cos(Math.atan2(from.y - to.y, from.x - to.x) - to.朝向) < -0.15;
 
-  function 跑一遍(种子) {
+  function 跑一遍(种子, 档) {
+    档 = 档 || '宽松';   // 宽松 = 写死剧本 + 把料堆出密(看得清规则);真实 = 不写剧本、按真跑起来的密度随机刷料堆
     let s = (种子 * 2654435761) % 4294967296;
     const rnd = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
     const 事 = [];
@@ -134,9 +137,16 @@ const SIM = (() => {
     const 爆 = [];   // 闪光/放电/灼烧的视觉圈
     const 堆们 = [];  // 场上的余料堆:{x,y,块,生,寿,碰过}
     // 出场表写死「什么时候在哪冒出来、是哪两块」,位置再加一点随机抖动 —— 真人玩的时候这里是随机刷
-    const 出场表 = [[1.0, -150, 120, ['弹','火']], [3.2, -40, 40, ['电','烟']], [6.4, 70, -70, ['光','弹']],
-                    [9.6, -70, -150, ['火','电']], [12.8, 150, 80, ['烟','光']], [16.0, -180, -40, ['弹','火']],
-                    [19.2, 80, 150, ['电','烟']], [22.4, -100, -80, ['光','弹']]];
+    const 堆种 = Object.keys(料);
+    const 出场表 = 档 === '真实'
+      ? Array.from({ length: 12 }, (_, n) => {          // 真跑起来一局出 12.3 堆(共 24.5 块),这里照这个密度随机刷
+          const 角 = rnd() * Math.PI * 2, 距 = 90 + rnd() * 210;
+          return [2 + n * 1.8 + rnd() * 1.2, Math.cos(角) * 距, Math.sin(角) * 距,
+                  [堆种[Math.floor(rnd() * 堆种.length)], 堆种[Math.floor(rnd() * 堆种.length)]]];
+        })
+      : [[1.0, -150, 120, ['弹','火']], [3.2, -40, 40, ['电','烟']], [6.4, 70, -70, ['光','弹']],
+         [9.6, -70, -150, ['火','电']], [12.8, 150, 80, ['烟','光']], [16.0, -180, -40, ['弹','火']],
+         [19.2, 80, 150, ['电','烟']], [22.4, -100, -80, ['光','弹']]];
     const 出一堆 = (t, x, y, 块们) => {
       堆们.push({x: x + (rnd() - 0.5) * 50, y: y + (rnd() - 0.5) * 50, 块: 块们.slice(), 生: tick, 寿: 堆寿, 碰过: false});
       记(t, `场上新冒出一堆余料:${块们.map(k => 料[k].名).join(' + ')} —— 原地留 ${堆寿 / 10} 秒,走到旁边就捡进背包`);
@@ -144,8 +154,10 @@ const SIM = (() => {
     const 帧们 = [];
     let tick = 0, 结束 = false, 冠军 = null, 胜因 = '';
 
-    记(0, '开局从场边进场,背包是空的。余料堆会在场地里冒出来:一堆 2 块、原地留 6 秒;走到堆旁边就捡进背包(5 格),同时只有 2 块生效 —— 只有生效的那两块带主动效果。', true);
-    黄.待 = Math.round(剧本[0].等 * 10);   // 第一步是找料,不等
+    记(0, 档 === '真实'
+      ? '真实档:没有人走剧本,机器各走各的(离得近就打,不然往攒分点走);料堆按 12 堆/局的密度在场地里随机冒出来,一堆 2 块、原地留 6 秒,只有路过才捡得到 —— 不为它改路线。'
+      : '开局从场边进场,背包是空的。余料堆会在场地里冒出来:一堆 2 块、原地留 6 秒;走到堆旁边就捡进背包(5 格),同时只有 2 块生效 —— 只有生效的那两块带主动效果。', true);
+    if (档 === '宽松') 黄.待 = Math.round(剧本[0].等 * 10);   // 真实档不排剧本
 
     function 出局(a, t, 因, 凶手) {
       if (!a.活) return;
@@ -184,7 +196,15 @@ const SIM = (() => {
     }
 
     // 黄机器照剧本走:先按、再换装、再绕后 —— 真人玩的时候这一段换成玩家按键
+    function 替身按(a, t) {                    // 真实档里代替玩家按下:只按不带伤害的那几种(和原型默认一致)
+      const 特 = a.生效.map(k => 料[k].特性);
+      const b = 最近对手(a, 机们);
+      const 在点 = Math.hypot(a.x - 点.x, a.y - 点.y) < 点位半径;
+      const 想按 = (b && Math.hypot(b.x - a.x, b.y - a.y) < 应战距离) ? ['弹', '烟', '闪光'] : (在点 ? [] : ['弹']);
+      for (const tr of 想按) if (特.includes(tr) && !(a.冷却[tr] || 0)) { 按(a, tr, t); return; }
+    }
     function 走剧本(a, t) {
+      if (档 === '真实') return;            // 真实档没人走剧本
       const 步 = 剧本[a.剧本];
       if (!步) return;
       if (a.待 > 0) { a.待--; return; }                     // 上一步做完以后先等一会儿,动画才分段
@@ -219,9 +239,10 @@ const SIM = (() => {
         if (a.冲刺 > 0) a.冲刺--;
         if (!a.活) continue;
         if (a === 黄) 走剧本(a, t);
+        if (档 === '真实') 替身按(a, t);
         // 目标:黄机器按剧本走(先冲点、贴着打、绕后),对手追最近的机器
         let target;
-        if (a === 黄) {
+        if (a === 黄 && 档 === '宽松') {
           const 步 = 剧本[a.剧本] || {去:'点'};
           const 后 = a.绕后 ? 机们.find(m => m.名 === a.绕后 && m.活) : null;
           const b = 最近对手(a, 机们);
@@ -232,7 +253,7 @@ const SIM = (() => {
         } else {
           let 追 = null, 近 = 1e9;
           for (const b of 机们) { if (b === a || !b.活 || b.烟隐 > 0) continue; const d = Math.hypot(b.x - a.x, b.y - a.y); if (d < 近) { 近 = d; 追 = b; } }   // 丢烟期间别人不把你当目标
-          target = 追 ? {x:追.x, y:追.y} : (最近堆(a) ? {x:最近堆(a).x, y:最近堆(a).y} : {x:点.x, y:点.y});
+          target = 追 ? {x:追.x, y:追.y} : (档 === '宽松' && 最近堆(a) ? {x:最近堆(a).x, y:最近堆(a).y} : {x:点.x, y:点.y});
           if (追 && 近 < 应战距离) target = null;
         }
         let 推力 = 速度 * (st.电 > 0 ? 0.5 : 1) * (st.停 > 0 ? 0 : 1) * (a.冲刺 > 0 ? 冲刺倍率 : 1);
@@ -248,8 +269,8 @@ const SIM = (() => {
         }
       }
       // 余料堆:按出场表冒出来、6 秒到期、走到旁边就捡
-      const 步长 = 出场表.filter(e => e[0] * 10 === tick);
-      for (const e of 步长) 出一堆(t, e[1], e[2], e[3]);
+      const 到点 = 出场表.filter(e => !e.出 && e[0] * 10 <= tick);
+      for (const e of 到点) { e.出 = 1; 出一堆(t, e[1], e[2], e[3]); }
       for (const h of 堆们) {
         if (tick - h.生 > h.寿) { if (h.块.length) 记(t, `一堆余料到期消失了(原地只留 ${堆寿 / 10} 秒),还剩 ${h.块.map(k => 料[k].名).join(' + ')}`); h.块 = []; }
       }
@@ -264,7 +285,7 @@ const SIM = (() => {
             记(t, `${a.名} 捡进背包:${收.map(k => 料[k].名).join(' + ')}(背包 ${a.背包.length}/${背包容量} 格)` +
               (a.生效.length ? '' : `,自动把最先捡到的 ${a.背包.slice(0, 同时生效).map(k => 料[k].名).join(' + ')} 装上生效 —— 只有这两块带主动效果`), true);
           }
-          if (a === 黄 && !a.生效.length && a.背包.length) a.生效 = a.背包.slice(0, 同时生效);
+          if (!a.生效.length && a.背包.length) a.生效 = a.背包.slice(0, 同时生效);   // 谁捡到都自动装上最先捡到的两块(真原型里脚本替身换成最值钱的 2 块)
         }
       }
       for (const a of 机们) if (a.活 && Math.hypot(a.x - 点.x, a.y - 点.y) < 点位半径) { a.分 += 1; a.分点 += 1; }
@@ -287,10 +308,11 @@ const SIM = (() => {
     while (!结束 && tick < 跳数上限) 一步();
     return {帧们, 事, 冠军, 胜因, 局长:tick / 10, 目标分, 击杀分};
   }
-  return {跑一遍, 主动效果表, 料, 剧本, 目标分, 击杀分, 点位半径};
+  return {跑一遍, 主动效果表, 料, 剧本, 目标分, 击杀分, 点位半径, 堆寿};
 })();
 
-const D = SIM.跑一遍(7);   // 种子 7 这一局五个效果都按到了,而且最后一台是被绕后打掉的
+let 档 = '宽松';
+let D = SIM.跑一遍(7, 档);   // 宽松档:种子 7 这一局五个效果都按到了,而且最后一台是被绕后打掉的
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 const 场 = 600, 比 = 场 / (2 * 340);
 const 位 = (p) => [场 / 2 + p[0] * 比, 场 / 2 - p[1] * 比];
@@ -377,6 +399,7 @@ document.getElementById('why').innerHTML = [
   '可是按完 2 秒内打出击杀的只占按的 3.5%,而「整局一分没拿到」的机器里有 27.4% 是按过主动的(按全部机器算;换算到按过的机器身上是 52.8%)—— 脚本替身只会照固定条件按,不会"为了打进点攒着烟"。',
   '<b>平衡的代价也量出来了:</b>打开主动以后最高胜率验证批 15.6%、独立批 17.1%(公平基线 10%、阈值 15%),都越线;' +
   '把带伤害的那两种(灼烧喷发、放电)摘掉,见人就按档从 16.8% 回到 15.7% —— 越线的是伤害叠加,不是"多一个可按的东西"。',
+  '<b>切到真实档会看到什么:</b>一局出 13 堆(和真跑起来的 12.3 堆对得上),其中 10 堆到点没人来就消失了,通常只有 1 台机器捡到东西、另外两台整局一分没拿到、一个键都没按。摊到每台只有 0.66 块(真原型一局 10 台机器,这段演示只有 3 台,所以演示里捡到的比真实还多)。另外演示里主动效果只挂在捡到的余料上,真原型里局前焊上的零件也带效果,所以真实对局里按的次数比这段演示多。',
   '<b>所以这段动画只回答"长什么样"。</b>能不能撑起参与度要真人试玩测:玩家会不会为了打进点丢一团烟、会不会攒着闪光弹留给背刺、会不会因为想带某个效果而改变挑哪两块装。',
 ].map(s => '<li>' + s + '</li>').join('');
 
@@ -386,9 +409,18 @@ document.getElementById('bPlay').onclick = (e) => { 播 = !播; e.target.textCon
 for (const [id, v] of [['bS05', 0.5], ['bS1', 1], ['bS2', 2], ['bS4', 4]])
   document.getElementById(id).onclick = () => { 速 = v; for (const x of ['bS05', 'bS1', 'bS2', 'bS4']) document.getElementById(x).className = x === id ? 'on' : ''; };
 document.getElementById('bTop').onclick = () => { 序 = 0; 画(0); };
+function 换档(k) {
+  if (档 === k) return;
+  档 = k; D = SIM.跑一遍(7, 档); 序 = 0; 播 = true; document.getElementById('bPlay').textContent = '暂停';
+  document.getElementById('bLoose').className = k === '宽松' ? 'on' : '';
+  document.getElementById('bReal').className = k === '真实' ? 'on' : '';
+  画(0);
+}
+document.getElementById('bLoose').onclick = () => 换档('宽松');
+document.getElementById('bReal').onclick = () => 换档('真实');
 document.getElementById('bar').oninput = (e) => { 播 = false; document.getElementById('bPlay').textContent = '播放'; 序 = Math.round(e.target.value * (D.帧们.length - 1)); 画(序); };
 画(0); 循环();
-console.log('演示一局:种子 7 | 局长 ' + D.局长.toFixed(1) + ' 秒 | 冠军 ' + D.冠军 + '(' + D.胜因 + ')| 帧 ' + D.帧们.length);
+console.log('演示一局:档 ' + 档 + ' | 种子 7 | 局长 ' + D.局长.toFixed(1) + ' 秒 | 冠军 ' + D.冠军 + '(' + D.胜因 + ')| 帧 ' + D.帧们.length);
 </script>
 </body>
 </html>
