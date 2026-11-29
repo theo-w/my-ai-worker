@@ -311,8 +311,9 @@ const SIM = (() => {
   return {跑一遍, 主动效果表, 料, 剧本, 目标分, 击杀分, 点位半径, 堆寿};
 })();
 
+const 种子表 = { 宽松: 7, 真实: 42 };   // 真实档用 42 号种子,和导出的那段 GIF 是同一局
 let 档 = '宽松';
-let D = SIM.跑一遍(7, 档);   // 宽松档:种子 7 这一局五个效果都按到了,而且最后一台是被绕后打掉的
+let D = SIM.跑一遍(种子表[档], 档);   // 宽松档:种子 7 这一局五个效果都按到了,而且最后一台是被绕后打掉的
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 const 场 = 600, 比 = 场 / (2 * 340);
 const 位 = (p) => [场 / 2 + p[0] * 比, 场 / 2 - p[1] * 比];
@@ -411,7 +412,7 @@ for (const [id, v] of [['bS05', 0.5], ['bS1', 1], ['bS2', 2], ['bS4', 4]])
 document.getElementById('bTop').onclick = () => { 序 = 0; 画(0); };
 function 换档(k) {
   if (档 === k) return;
-  档 = k; D = SIM.跑一遍(7, 档); 序 = 0; 播 = true; document.getElementById('bPlay').textContent = '暂停';
+  档 = k; D = SIM.跑一遍(种子表[k], 档); 序 = 0; 播 = true; document.getElementById('bPlay').textContent = '暂停';
   document.getElementById('bLoose').className = k === '宽松' ? 'on' : '';
   document.getElementById('bReal').className = k === '真实' ? 'on' : '';
   画(0);
@@ -420,7 +421,7 @@ document.getElementById('bLoose').onclick = () => 换档('宽松');
 document.getElementById('bReal').onclick = () => 换档('真实');
 document.getElementById('bar').oninput = (e) => { 播 = false; document.getElementById('bPlay').textContent = '播放'; 序 = Math.round(e.target.value * (D.帧们.length - 1)); 画(序); };
 画(0); 循环();
-console.log('演示一局:档 ' + 档 + ' | 种子 7 | 局长 ' + D.局长.toFixed(1) + ' 秒 | 冠军 ' + D.冠军 + '(' + D.胜因 + ')| 帧 ' + D.帧们.length);
+console.log('演示一局:档 ' + 档 + ' | 种子 ' + 种子表[档] + ' | 局长 ' + D.局长.toFixed(1) + ' 秒 | 冠军 ' + D.冠军 + '(' + D.胜因 + ')| 帧 ' + D.帧们.length);
 </script>
 </body>
 </html>
