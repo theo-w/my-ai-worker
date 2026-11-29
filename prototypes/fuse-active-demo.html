@@ -44,7 +44,7 @@
 <div class="wrap">
   <h1>主动效果挂到零件上长什么样(动态演示)</h1>
   <p class="tag">
-    这段动画演的是<b>补充轮十八做进原型的那 5 个主动效果</b>:灼烧喷发、放电、丢烟、闪光弹、弹射冲刺。
+    这段动画演的是<b>进场以后怎么捡余料、捡回来的东西怎么按</b>:余料堆在场地里冒出来、原地只留 6 秒、一堆 2 块,走到旁边就捡进背包(5 格、同时只有 2 块生效);背包里生效的那两块带 <b>5 个主动效果</b>:灼烧喷发、放电、丢烟、闪光弹、弹射冲刺。
     <b>它是演示物料,不是新读数,也不是可玩原型</b> —— 黄圈那台机器走哪条路、什么时候按哪个键,是我写死的一段剧本,不是平衡对局。
     平衡结论以机器自动跑的 2000 局为准(见
     <a href="../docs/idea-br-fusion-weapons-feasibility.md">补充轮十八</a>);真实机器逐帧回放见 <a href="fuse-replay.html">fuse-replay.html</a>。
@@ -71,6 +71,7 @@ const SIM = (() => {
   // 数值与真原型一致:场地半径 320、点位半径 100、攒满 75 分赢、打掉一台 +20 分、灼烧每跳扣 3
   const 世界 = 320, 点位半径 = 100, 目标分 = 75, 击杀分 = 20, DT = 0.1, 跳数上限 = 640, 速度 = 3.4;
   const 应战距离 = 180, 背面倍率 = 1.5, 冲刺倍率 = 1.8, 灼烧每跳 = 3;
+  const 背包容量 = 5, 同时生效 = 2, 堆寿 = 60, 堆半径 = 16;   // 一堆掉 2 块、原地留 6 秒
   const 主动效果表 = {
     火:   { 名:"灼烧喷发", 冷却:45, 持续:6,  范围:1.2, 色:"#ff7a3c", 说明:"够得着的那台对手立刻开始灼烧:每 0.1 秒扣 3 血,0.6 秒共 18" },
     电:   { 名:"放电",     冷却:40, 持续:8,  范围:1.2, 色:"#7fd0ff", 说明:"周围对手推力减半、盾牌失效 0.8 秒" },
@@ -88,6 +89,7 @@ const SIM = (() => {
   };
   // 剧本:每一步之间留一段等待(单位秒),动画才看得出"先做什么、再做什么";真人玩的时候这段换成玩家按键
   const 剧本 = [
+    {做:'捡料', 等:0, 去:'料堆', 说:'进场先找余料堆:走到堆旁边就捡进背包(5 格),同时只有 2 块生效'},
     {做:'按', 键:'弹', 等:1.2, 去:'对手', 说:'开局先把生效的两块定成「弹跳垫 + 火焰余料」,按弹射冲刺贴向对手'},
     {做:'按', 键:'火', 等:4.6, 去:'对手', 说:'贴住对手按灼烧喷发:够得着的那台立刻开始灼烧(每 0.1 秒扣 3 血,0.6 秒共 18)'},
     {做:'换装', 块:['电','烟'], 等:1.6, 去:'对手', 说:'换装:把生效的两块换成「电余料 + 烟雾残罐」——挑哪两块装,决定身上有哪两个效果'},
@@ -102,12 +104,17 @@ const SIM = (() => {
   function 新机(名, 色, x, y, 朝向, hp, 半径, 伤害, 背包, 生效) {
     return {名, 色, x, y, 朝向, hp, 上限:hp, 半径, 伤害, 分:0, 分杀:0, 分点:0, 击杀:0,
             背包, 生效, 状态:{停:0, 灼:0, 电:0, 灼源:null}, 烟隐:0, 冲刺:0,
-            冷却:{}, 按:0, 按过:{}, 活:true, 剧本:0, 待:0, 绕后:null, 闪光目标:null};
+            冷却:{}, 按:0, 按过:{}, 活:true, 剧本:0, 待:0, 绕后:null, 闪光目标:null, 捡:0};
   }
   const 特性 = (a) => a.生效.map(k => 料[k].特性);
   const 最近对手 = (a, 机们) => {
     let 最 = null, 近 = 1e9;
     for (const b of 机们) { if (b === a || !b.活) continue; const d = Math.hypot(b.x - a.x, b.y - a.y); if (d < 近) { 近 = d; 最 = b; } }
+    return 最;
+  };
+  const 最近堆 = (a) => {
+    let 最 = null, 近 = 1e9;
+    for (const h of (a.堆们 || [])) { if (!h.块.length) continue; const d = Math.hypot(h.x - a.x, h.y - a.y); if (d < 近) { 近 = d; 最 = h; } }
     return 最;
   };
   const 背面 = (from, to) => Math.cos(Math.atan2(from.y - to.y, from.x - to.x) - to.朝向) < -0.15;
@@ -119,17 +126,26 @@ const SIM = (() => {
     const 记 = (t, 文, hot) => 事.push({t, 文, hot: !!hot});
     const 点 = {x:0, y:-220, 冷:240};
     const 机们 = [
-      新机('你的机器(演示)', '#ffd27a', -250, 190, -0.6, 300, 26, 18, ['弹','火','电','烟','光'], ['弹','火']),
+      新机('你的机器(演示)', '#ffd27a', -250, 190, -0.6, 300, 26, 18, [], []),
       新机('锤子重卡',       '#e2795f',  130, -40,  2.6, 170, 34, 9, [], []),
       新机('轻矛快车',       '#7fb6ff',   30,  60,  3.1,  96, 22, 11, [], []),
     ];
     const 黄 = 机们[0];
-    const 爆 = [];   // 闪光/放电/灼烧的视觉圈:{x,y,r,色,到}
+    const 爆 = [];   // 闪光/放电/灼烧的视觉圈
+    const 堆们 = [];  // 场上的余料堆:{x,y,块,生,寿,碰过}
+    // 出场表写死「什么时候在哪冒出来、是哪两块」,位置再加一点随机抖动 —— 真人玩的时候这里是随机刷
+    const 出场表 = [[1.0, -150, 120, ['弹','火']], [3.2, -40, 40, ['电','烟']], [6.4, 70, -70, ['光','弹']],
+                    [9.6, -70, -150, ['火','电']], [12.8, 150, 80, ['烟','光']], [16.0, -180, -40, ['弹','火']],
+                    [19.2, 80, 150, ['电','烟']], [22.4, -100, -80, ['光','弹']]];
+    const 出一堆 = (t, x, y, 块们) => {
+      堆们.push({x: x + (rnd() - 0.5) * 50, y: y + (rnd() - 0.5) * 50, 块: 块们.slice(), 生: tick, 寿: 堆寿, 碰过: false});
+      记(t, `场上新冒出一堆余料:${块们.map(k => 料[k].名).join(' + ')} —— 原地留 ${堆寿 / 10} 秒,走到旁边就捡进背包`);
+    };
     const 帧们 = [];
     let tick = 0, 结束 = false, 冠军 = null, 胜因 = '';
 
-    记(0, '背包 5 块、同时生效 2 块(弹跳垫 + 火焰余料)。只有生效的那两块带主动效果 —— 包里没装上的按不出来。', true);
-    黄.待 = Math.round(剧本[0].等 * 10);
+    记(0, '开局从场边进场,背包是空的。余料堆会在场地里冒出来:一堆 2 块、原地留 6 秒;走到堆旁边就捡进背包(5 格),同时只有 2 块生效 —— 只有生效的那两块带主动效果。', true);
+    黄.待 = Math.round(剧本[0].等 * 10);   // 第一步是找料,不等
 
     function 出局(a, t, 因, 凶手) {
       if (!a.活) return;
@@ -147,6 +163,7 @@ const SIM = (() => {
     }
     function 按(a, 键, t) {
       const e = 主动效果表[键];
+      if (!a.生效.some(k => 料[k].特性 === 键)) return false;   // 包里没装上、或者没生效的那两块以外,按不出来
       if ((a.冷却[键] || 0) > 0) return false;
       a.冷却[键] = e.冷却; a.按++; a.按过[键] = (a.按过[键] || 0) + 1;
       记(t, `${a.名} 按了「${e.名}」:${e.说明}(冷却 ${e.冷却 / 10} 秒)`, true);
@@ -173,12 +190,14 @@ const SIM = (() => {
       if (a.待 > 0) { a.待--; return; }                     // 上一步做完以后先等一会儿,动画才分段
       const 下一步 = 剧本[a.剧本 + 1];
       const 过 = () => { a.剧本++; a.待 = 下一步 ? Math.round(下一步.等 * 10) : 0; };
-      if (步.做 === '按') {
+      if (步.做 === '捡料') { if (a.背包.length >= 同时生效) 过(); }
+      else if (步.做 === '按') {
         if (步.要 === '杀完' && 机们.some(m => m.名 === a.绕后 && m.活)) return;   // 绕后那台还没死,先不冲
         if (按(a, 步.键, t)) 过();
       }
       else if (步.做 === '换装') {
-        a.生效 = 步.块.slice();
+        if (步.块.some(k => !a.背包.includes(k))) return;        // 背包里还没捡到这两块,先不换
+        a.生效 = 步.块.slice(0, 同时生效);
         记(t, `${a.名} 换装:生效的两块换成 ${步.块.map(k => 料[k].名).join(' + ')} —— 身上的主动效果跟着换`, true);
         a.剧本++;
       } else if (步.做 === '绕后') {
@@ -207,12 +226,13 @@ const SIM = (() => {
           const 后 = a.绕后 ? 机们.find(m => m.名 === a.绕后 && m.活) : null;
           const b = 最近对手(a, 机们);
           if (后) target = {x: 后.x - Math.cos(后.朝向) * (后.半径 + 26), y: 后.y - Math.sin(后.朝向) * (后.半径 + 26)};   // 绕后期间绕到它的鼻子反面
+          else if (步.去 === '料堆' && 最近堆(a)) target = {x:最近堆(a).x, y:最近堆(a).y};
           else if (步.去 === '对手' && b) target = {x:b.x, y:b.y};
           else target = {x:点.x, y:点.y};
         } else {
           let 追 = null, 近 = 1e9;
           for (const b of 机们) { if (b === a || !b.活 || b.烟隐 > 0) continue; const d = Math.hypot(b.x - a.x, b.y - a.y); if (d < 近) { 近 = d; 追 = b; } }   // 丢烟期间别人不把你当目标
-          target = 追 ? {x:追.x, y:追.y} : {x:点.x, y:点.y};
+          target = 追 ? {x:追.x, y:追.y} : (最近堆(a) ? {x:最近堆(a).x, y:最近堆(a).y} : {x:点.x, y:点.y});
           if (追 && 近 < 应战距离) target = null;
         }
         let 推力 = 速度 * (st.电 > 0 ? 0.5 : 1) * (st.停 > 0 ? 0 : 1) * (a.冲刺 > 0 ? 冲刺倍率 : 1);
@@ -227,6 +247,26 @@ const SIM = (() => {
           if (a.攻冷 <= 0) { a.攻冷 = 6; 打中(a, b, t); }
         }
       }
+      // 余料堆:按出场表冒出来、6 秒到期、走到旁边就捡
+      const 步长 = 出场表.filter(e => e[0] * 10 === tick);
+      for (const e of 步长) 出一堆(t, e[1], e[2], e[3]);
+      for (const h of 堆们) {
+        if (tick - h.生 > h.寿) { if (h.块.length) 记(t, `一堆余料到期消失了(原地只留 ${堆寿 / 10} 秒),还剩 ${h.块.map(k => 料[k].名).join(' + ')}`); h.块 = []; }
+      }
+      for (const a of 机们) {
+        a.堆们 = 堆们;
+        if (!a.活) continue;
+        for (const h of 堆们) {
+          if (!h.块.length || Math.hypot(h.x - a.x, h.y - a.y) > a.半径 + 堆半径) continue;
+          const 收 = [];
+          while (h.块.length && a.背包.length < 背包容量) { const k = h.块.shift(); a.背包.push(k); a.捡++; 收.push(k); }
+          if (收.length && a === 黄) {
+            记(t, `${a.名} 捡进背包:${收.map(k => 料[k].名).join(' + ')}(背包 ${a.背包.length}/${背包容量} 格)` +
+              (a.生效.length ? '' : `,自动把最先捡到的 ${a.背包.slice(0, 同时生效).map(k => 料[k].名).join(' + ')} 装上生效 —— 只有这两块带主动效果`), true);
+          }
+          if (a === 黄 && !a.生效.length && a.背包.length) a.生效 = a.背包.slice(0, 同时生效);
+        }
+      }
       for (const a of 机们) if (a.活 && Math.hypot(a.x - 点.x, a.y - 点.y) < 点位半径) { a.分 += 1; a.分点 += 1; }
       点.冷--;
       if (点.冷 <= 0) { const ang = rnd() * Math.PI * 2, r = rnd() * 180; 点.x = Math.cos(ang) * r; 点.y = Math.sin(ang) * r; 点.冷 = 240; }
@@ -237,8 +277,9 @@ const SIM = (() => {
       else if (活.length === 1) { 结束 = true; 冠军 = 活[0].名; 胜因 = '场上只剩一台'; 记(t, `这一局结束:${活[0].名} 靠打到只剩一台赢`, true); }
       帧们.push({t, 点:[点.x, 点.y],
         机:机们.map(a => ({名:a.名, 色:a.色, x:a.x, y:a.y, 朝向:a.朝向, hp:Math.max(0, a.hp), 上限:a.上限, 分:a.分, 分杀:a.分杀, 分点:a.分点,
-                           击杀:a.击杀, 半径:a.半径, 活:a.活, 背包:a.背包.slice(), 生效:a.生效.slice(),
+                           击杀:a.击杀, 半径:a.半径, 活:a.活, 背包:a.背包.slice(), 生效:a.生效.slice(), 捡:a.捡,
                            状态:{停:a.状态.停, 灼:a.状态.灼, 电:a.状态.电}, 烟隐:a.烟隐, 冲刺:a.冲刺, 按:a.按, 冷却:a.冷却})),
+        堆:堆们.filter(h => tick - h.生 < h.寿).map(h => ({x:h.x, y:h.y, 块:h.块.slice(), 剩:(h.寿 - (tick - h.生)) / 10})),
         爆:爆.filter(b => tick - b.生 < b.寿).map(b => ({x:b.x, y:b.y, r:b.r, 色:b.色, 烟:!!b.烟, 龄:(tick - b.生) / b.寿})),
         事:事.filter(e => e.t === t)});
       tick++;
@@ -267,6 +308,21 @@ function 画(i) {
   ctx.beginPath(); ctx.arc(p[0], p[1], SIM.点位半径 * 比, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#8fd69a'; ctx.font = '12px -apple-system,"PingFang SC"'; ctx.textAlign = 'center';
   ctx.fillText('攒分点(站进去攒分,攒满 ' + SIM.目标分 + ' 赢)', p[0], p[1] - SIM.点位半径 * 比 - 6);
+  for (const h of f.堆) {
+    const q = 位([h.x, h.y]);
+    if (!h.块.length) { ctx.strokeStyle = '#414d5e'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(q[0], q[1], 11, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#6b7a8c'; ctx.font = '10.5px -apple-system,"PingFang SC"'; ctx.textAlign = 'center'; ctx.fillText('捡光了', q[0], q[1] + 22); continue; }
+    const 偏 = h.块.length > 1 ? [-15, 15] : [0];
+    h.块.slice(0, 2).forEach((k, i) => {
+      const tr = SIM.料[k].特性;
+      ctx.fillStyle = SIM.主动效果表[tr].色;
+      ctx.fillRect(q[0] + 偏[i] - 7, q[1] - 7, 14, 14);
+      ctx.fillStyle = '#12161d'; ctx.font = '10px -apple-system,"PingFang SC"'; ctx.textAlign = 'center'; ctx.fillText(tr, q[0] + 偏[i], q[1] + 4);
+    });
+    ctx.strokeStyle = '#a8cef6'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(q[0], q[1], 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (h.剩 / 6)); ctx.stroke();
+    ctx.fillStyle = '#a8cef6'; ctx.font = '10.5px -apple-system,"PingFang SC"'; ctx.textAlign = 'center'; ctx.fillText('剩 ' + h.剩.toFixed(1) + ' 秒', q[0], q[1] - 30);
+  }
   for (const b of f.爆) {
     const q = 位([b.x, b.y]);
     ctx.globalAlpha = b.烟 ? 0.34 : Math.max(0.1, 0.55 - b.龄 * 0.45);
@@ -291,7 +347,8 @@ function 画(i) {
   document.getElementById('bar').value = i / (D.帧们.length - 1);
   document.getElementById('时').textContent = '第 ' + f.t.toFixed(1) + ' 秒 / ' + D.局长.toFixed(1) + ' 秒';
   const 机html = f.机.map(m => {
-    const 背 = m.背包.map(k => '<span class="slot' + (m.生效.includes(k) ? ' on' : '') + '">' + SIM.料[k].名 + (m.生效.includes(k) ? '(生效)' : '') + '</span>').join('');
+    const 背 = m.背包.map(k => '<span class="slot' + (m.生效.includes(k) ? ' on' : '') + '">' + SIM.料[k].名 + (m.生效.includes(k) ? '(生效)' : '') + '</span>').join('') +
+      (m.背包.length < 5 ? '<span class="slot gap">还有 ' + (5 - m.背包.length) + ' 格空着</span>' : '');
     const 冷 = Object.keys(m.冷却).filter(k => m.冷却[k] > 0).map(k => '<span class="cd">' + SIM.主动效果表[k].名 + ' ' + (m.冷却[k] / 10).toFixed(1) + 's</span>').join('');
     const 就 = m.生效.map(k => SIM.料[k].特性).filter(tr => (m.冷却[tr] || 0) === 0)
       .map(tr => '<span class="cd ready">' + SIM.主动效果表[tr].名 + ' 可按</span>').join('');
@@ -308,10 +365,12 @@ function 画(i) {
   document.getElementById('cap').innerHTML = 近事件(f.t, 3).map(e => '<div class="' + (e.hot ? 'hot' : '') + '">第 ' + e.t.toFixed(1) + ' 秒:' + e.文 + '</div>').join('');
 }
 document.getElementById('legend').innerHTML =
-  '图上怎么看:<b>绿圈</b> 攒分点(站进去每秒 +1 分,攒满 ' + SIM.目标分 + ' 就赢,每 24 秒挪一次)、<b>打掉一台 +' + SIM.击杀分 + ' 分</b>;' +
+  '图上怎么看:<b>小方块</b> 余料堆(方块上的字是特性,外圈是还剩几秒 —— 6 秒没人捡就消失)、<b>绿圈</b> 攒分点(站进去每秒 +1 分,攒满 ' + SIM.目标分 + ' 就赢,每 24 秒挪一次)、<b>打掉一台 +' + SIM.击杀分 + ' 分</b>' +
   '黄圈是"你的机器",它身上只有 <b>生效的那 2 块</b> 带主动效果,右边面板会跟着换装变。' +
   '<br>五个效果的画法:灼烧 = 橙圈、放电 = 蓝弧(对手推力减半)、丢烟 = 灰团(别人不把它当目标,自己攻击力减半)、闪光弹 = 白圈(最近那台停 1.2 秒)、弹射冲刺 = 绿圈(1 秒内速度 1.8 倍)。';
 document.getElementById('why').innerHTML = [
+  '<b>捡料这一环的真实读数(轮十七,2000 局):</b>一局场上出 12.3 堆、共 24558 块,捡进背包的占 53.9%,但摊到每台机器只有 0.66 块 —— 只有 27.3% 的机器一局捡到过至少一块,30.2% 的堆到点没人来就消失了。'
+    + '所以这段动画故意把堆出得密一些、黄机器一路都往堆上走,为的是让人看清这个环;真跑起来大部分机器是捡不到的。',
   '<b>为什么要挂主动效果:</b>机器自动对局里,"整局一分没拿到"的机器占 57%,前五个改法(增删地点、加可捡物、放宽额度、加寻路、加大拾取量)一条都没把它推动。' +
   '这是第六个改法:让焊上的余料多一个可以按的东西。',
   '<b>读数说:这一层确实用得上,但机器侧测不出它好不好玩。</b>51.9% 的机器一局至少按过一次、每台平均按 0.96 次(中位 1 次),' +
