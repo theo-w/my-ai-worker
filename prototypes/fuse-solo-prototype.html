@@ -228,7 +228,7 @@ const FUSE = (() => {
                   血包慢回秒: 0, 血包每人总量: 0, 血包风险权重: 0, 血包落点广播: 0, 存活给分: 0,
                   血包人堆候选: 0, 血包慢回怕打: 0,
                   开场半径倍率: 0, 开场方位抖动: 0, 缩圈倍率: 0, 开场免战秒: 0,
-                  单人模式: 0, 单人刷料秒: 0, 单人局秒: 0, 组合分: 0 };   // 血包个数 = 每局场上冒出几包(0 = 关掉这条规则)、血包回血 = 一包回多少血、
+                  单人模式: 0, 单人刷料秒: 0, 单人局秒: 0, 组合分: 0, 单人背包容量: 0, 单人生效块数: 0, 容量随焊: 0, 容量随焊顶: 0, 生效随焊: 0, 生效随焊顶: 0 };   // 血包个数 = 每局场上冒出几包(0 = 关掉这条规则)、血包回血 = 一包回多少血、
                   // 血包寿 = 原地留几秒、血包路线 = 0 顺路捡 / 1 血不满就专门为它改路线   // 背面倍率 = 从对手背面打中的伤害倍数;
                   // 血包混池率 = 吃鸡式口径:血包不再单独排时间表,而是跟着淘汰掉料的那个随机战利品池一起冒出来(每堆零件有这么多百分比多带一包,0~100)
                   // 血包占格 = 1 捡到不立刻回血,先占一个背包格、要自己按才用;血包使用秒 = 用一包要几秒(用的时候站住、攻击力减半、被打到就断)
@@ -270,6 +270,18 @@ const FUSE = (() => {
   // 起因是补充轮十六的读数 —— 捡来的零件不占额度以后,赢家能靠捡零件一直变大(火焰长矛车每台局中焊 0.66 个),
   // 最高胜率因此从 15.3% 涨到 15.8%。收集这一头放开、同时生效这一头设上限,玩家自己挑带哪几块。
   const 背包规则 = { 容量: 5, 同时: 2, 换装: "最优" };   // 换装:"最优" = 每次都换成背包里最值钱的几块;"不换" = 先捡的先占住位子
+  // 补充轮二十七:把背包规则本身当旋钮量。六个旋钮全为 0 时逐字等于现状(容量 5、同时 2),不取随机数。
+  // 「随焊」的意思是把「机器能装更多东西」做成只能靠去捡才拿到的好处:每焊上这么多块就涨一格,涨到封顶为止。
+  function 容量of(a) {
+    let n = 参数.单人背包容量 || 背包规则.容量;
+    if (参数.容量随焊 && a) n = Math.min(参数.容量随焊顶 || 12, n + Math.floor(a.焊上 / 参数.容量随焊));
+    return n;
+  }
+  function 同时of(a) {
+    let n = 参数.单人生效块数 || 背包规则.同时;
+    if (参数.生效随焊 && a) n = Math.min(参数.生效随焊顶 || 6, n + Math.floor(a.焊上 / 参数.生效随焊));
+    return n;
+  }
   function 取点(rnd, 半径) {
     const a = rnd() * Math.PI * 2, r = rnd() * 半径 * 0.55;
     return [Math.cos(a) * r, Math.sin(a) * r];
@@ -550,12 +562,12 @@ const FUSE = (() => {
         if (!a.活 || Math.hypot(a.x - 包.x, a.y - 包.y) > a.读数.半径 + 捡料富余) continue;
         if (!m.血包.includes(包)) { m.统计.血包重抢++; continue; }   // 这一包这一拍已经被别的台捡走,不能捡第二次(旧写法在占格档会让两台各拿一包,还会误删掉列表里最后一包)
         if (参数.血包每人上限 && a.捡血 >= 参数.血包每人上限) continue;   // 每台一局最多捡这么多个(0 = 不限)
-        if (参数.血包占格 && a.背包.length + a.带包 >= 背包规则.容量) { m.统计.包满++; a.包满++; continue; }   // 占格档:格子满了带不动这一包
+        if (参数.血包占格 && a.背包.length + a.带包 >= 容量of(a)) { m.统计.包满++; a.包满++; continue; }   // 占格档:格子满了带不动这一包
         m.血包.splice(m.血包.indexOf(包), 1);
         a.捡血++; m.统计.血包捡++;
         if (参数.血包占格) {   // 捡到不等于回血:先收进背包,自己按才用(用的那一段见 用血包)
           a.带包++;
-          m.日志.push(`第 ${m.tick / 10} 秒:${a.名称} 捡到血包收进背包(身上带 ${a.带包} 包,要用 ${参数.血包使用秒} 秒才回血),背包占 ${a.背包.length + a.带包}/${背包规则.容量}`);
+          m.日志.push(`第 ${m.tick / 10} 秒:${a.名称} 捡到血包收进背包(身上带 ${a.带包} 包,要用 ${参数.血包使用秒} 秒才回血),背包占 ${a.背包.length + a.带包}/${容量of(a)}`);
           continue;
         }
         const 之前 = a.hp;
@@ -676,7 +688,7 @@ const FUSE = (() => {
       if (!outside && !(best < 应战距离 && !领先)) target = { x:m.点[0], y:m.点[1] };
       if (outside) target = { x:0, y:0 };
       if (!target) target = { x: 0, y: 0 };   // 圈里没有对手就在圈里等着,别跟着对手出圈
-      if (参数.单人模式 && !outside && a.背包.length < 背包规则.容量) {   // 单人版:能捡就先去捡
+      if (参数.单人模式 && !outside && a.背包.length < 容量of(a)) {   // 单人版:能捡就先去捡
         let 料 = null, 料距 = 1e9;
         for (const b of m.掉料) {
           if (Math.hypot(b.x, b.y) > m.安全半径 - a.读数.半径 * 半径折扣) continue;   // 圈外的余料不去,否则被圈磨死
@@ -861,7 +873,7 @@ const FUSE = (() => {
     a.背包 = a.背包.filter(id => a.造法.零件.some(x => x.id === id));
     const 价值 = (id) => { const p = a.造法.零件.find(x => x.id === id); return 件价值(p ? p.件 : "core"); };
     const 排好 = 背包规则.换装 === "不换" ? a.背包.slice() : a.背包.slice().sort((x, y) => 价值(y) - 价值(x));
-    const 新 = 排好.slice(0, 背包规则.同时);
+    const 新 = 排好.slice(0, 同时of(a));
     if (新.join(",") !== a.生效.join(",")) { a.换装++; if (m) m.统计.换装++; }
     const 旧质量 = a.读数.质量;
     a.生效 = 新;
@@ -874,7 +886,7 @@ const FUSE = (() => {
     for (const 料 of m.掉料.slice()) {
       for (const a of m.机器) {
         if (!a.活 || Math.hypot(a.x - 料.x, a.y - 料.y) > a.读数.半径 + 捡料富余) continue;
-        if (a.背包.length >= 背包规则.容量) { m.统计.包满++; a.包满++; continue; }   // 包满不动这堆,接着试下一台
+        if (a.背包.length >= 容量of(a)) { m.统计.包满++; a.包满++; continue; }   // 包满不动这堆,接着试下一台
         m.掉料.splice(m.掉料.indexOf(料), 1);
         a.搜到++;
         const core = a.造法.零件.filter(x => x.件 === "core");
@@ -888,7 +900,7 @@ const FUSE = (() => {
         const 伤害已用 = a.造法.零件.filter(x => !x.局中 || a.生效.indexOf(x.id) >= 0).reduce((s, x) => s + (PARTS[x.件].伤害 || 0), 0);
         if (a.读数.质量 > 质量额度 || 伤害已用 > 伤害额度 || a.读数.推力 > 推力额度) { m.统计.超线++; a.超线 = (a.超线 || 0) + 1; }
         const 在用 = a.生效.map(id => { const p = a.造法.零件.find(x => x.id === id); return p ? PARTS[p.件].名称 : "?"; }).join("+");
-        m.日志.push(`第 ${m.tick / 10} 秒:${a.名称} 从 ${料.来源} 身上捡到 ${PARTS[料.件].名称},进背包 ${a.背包.length}/${背包规则.容量},正在用的是 ${在用}`);
+        m.日志.push(`第 ${m.tick / 10} 秒:${a.名称} 从 ${料.来源} 身上捡到 ${PARTS[料.件].名称},进背包 ${a.背包.length}/${容量of(a)},正在装 ${a.生效.length}/${同时of(a)} 块,用的是 ${在用}`);
         break;
       }
     }
@@ -945,7 +957,7 @@ const FUSE = (() => {
   }
 
   return { PARTS, BUDGET, ARENA, LOOT, 潮流表, 点位半径, 目标分, 点移动周期, 质量额度, 伤害额度, 推力额度, newDesign, addPart, removeLast, stats, traits, traitPath, stripWeapons,
-    applyLoot, preset, PRESET_NAMES, newMatch, step, burnTick, runAll, exportDesign, importDesign, place, 参数, 捡料富余, 背包规则, 件价值, 主动效果表, 排血包, 用血包 };
+    applyLoot, preset, PRESET_NAMES, newMatch, step, burnTick, runAll, exportDesign, importDesign, place, 参数, 捡料富余, 背包规则, 容量of, 同时of, 件价值, 主动效果表, 排血包, 用血包 };
 })();
 
 /* =====================================================================
@@ -990,7 +1002,7 @@ function draw() {
       g.globalAlpha = 1;
       g.fillStyle = "#1c1a17"; g.font = "11px sans-serif";
       g.fillText(m.名称 + " " + Math.round(m.hp), x + 12, y - 8);
-      if (m.i === 0) g.fillText(`背包 ${(m.背包 || []).length}/${FUSE.背包规则.容量} · 在用 ${(m.生效 || []).length} · 按了 ${(m.按 || 0).toString()} 次`, x + 12, y + 6);
+      if (m.i === 0) g.fillText(`背包 ${(m.背包 || []).length}/${FUSE.容量of(m)} · 在用 ${(m.生效 || []).length}/${FUSE.同时of(m)} · 按了 ${(m.按 || 0).toString()} 次`, x + 12, y + 6);
     }
     for (const 料 of S.match.掉料 || []) {
       g.fillStyle = "#c8a41f";
