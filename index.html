@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>名山滑翔试玩版(临时原型,不是要发布的游戏)</title>
+<style>
+  /* 临时原型:不做样式打磨,只保证读数看得清 */
+  :root { --bg:#101418; --panel:#1b2230; --line:#2f3a4d; --fg:#e8eef7; --dim:#93a3ba; --hot:#f4b942; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.55 -apple-system,"PingFang SC","Noto Sans SC",sans-serif; }
+  header { padding:14px 18px 8px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0 0 4px; font-size:17px; }
+  header p { margin:0; color:var(--dim); font-size:12.5px; }
+  .wrap { display:flex; flex-wrap:wrap; gap:14px; padding:14px 18px 24px; }
+  canvas { background:#0b1016; border:1px solid var(--line); border-radius:6px; display:block; }
+  .col { display:flex; flex-direction:column; gap:12px; min-width:300px; flex:1 1 320px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px; }
+  .panel h2 { margin:0 0 8px; font-size:13px; letter-spacing:.02em; color:var(--hot); }
+  .row { display:flex; align-items:center; gap:8px; margin:5px 0; }
+  .row label { flex:1 1 130px; color:var(--dim); font-size:12.5px; }
+  .row output { min-width:52px; text-align:right; font-variant-numeric:tabular-nums; }
+  input[type=range] { flex:1 1 130px; accent-color:var(--hot); }
+  select, button { background:#243043; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:5px 9px; font:inherit; }
+  button:hover { border-color:var(--hot); }
+  .keys { display:flex; flex-wrap:wrap; gap:6px; }
+  .stat { display:grid; grid-template-columns:repeat(2,1fr); gap:2px 10px; font-variant-numeric:tabular-nums; }
+  .stat b { font-weight:600; }
+  .stat span { color:var(--dim); }
+  pre.log { background:#0b1016; border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin:0;
+            height:190px; overflow:auto; font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; color:#c8d5e8; white-space:pre-wrap; }
+  .note { color:var(--dim); font-size:12px; }
+  .tag { color:var(--hot); }
+</style>
+</head>
+<body>
+<header>
+  <h1>名山滑翔试玩版 —— 从一座名山起飞、在空中躲石柱、比这一趟飞了多远</h1>
+  <p>临时原型(用来量手感,不是要发布的游戏)。方向 = 研究报告补充轮四十四推荐的形态 A:名山滑翔 + 空中躲避 + 每趟飞行距离榜 + 每日一风。</p>
+</header>
+
+<div class="wrap">
+  <div>
+    <!-- 画面用 SVG(纯 HTML 元素):不开脚本也能看到山与柱子,开脚本时靠改属性动起来 -->
+    <svg id="cv" viewBox="0 0 900 420" width="900" height="420" style="max-width:100%">
+      <defs><linearGradient id="天" x1="0" y1="0" x2="0" y2="1">
+        <stop id="天0" offset="0" stop-color="#24304a"/><stop id="天1" offset="1" stop-color="#2c3a55"/>
+      </linearGradient></defs>
+      <rect x="0" y="0" width="900" height="372" fill="url(#天)"/>
+      <g id="远景" fill="#8fa4bd" opacity=".34">
+        <polygon points="-143,372 -53,140 37,372"/><polygon points="67,372 157,150 247,372"/>
+        <polygon points="277,372 367,132 457,372"/><polygon points="487,372 577,156 667,372"/>
+        <polygon points="697,372 787,140 877,372"/><polygon points="907,372 997,150 1087,372"/>
+      </g>
+      <rect id="低空带" x="0" y="268" width="900" height="104" fill="rgba(244,185,66,.07)"/>
+      <g id="云层" fill="rgba(180,200,225,.22)">
+        <rect x="40" y="282" width="150" height="16"/><rect x="370" y="276" width="150" height="16"/><rect x="700" y="286" width="150" height="16"/>
+      </g>
+      <rect x="0" y="372" width="900" height="48" fill="#151d27"/>
+      <g id="世界">
+        <polygon id="名山" points="-190,372 0,96 190,372" fill="#33425a"/>
+        <g id="柱层">
+          <rect x="520" y="268" width="24" height="104" fill="#a56f38"/>
+          <rect x="690" y="296" width="20" height="76" fill="#a56f38"/>
+          <circle cx="810" cy="196" r="26" fill="rgba(190,210,235,.34)"/>
+        </g>
+        <g id="玩家" transform="translate(240,96)">
+          <polygon points="-16,-10 18,-2 -10,2" fill="#f4b942"/>
+          <text x="-46" y="-18" fill="#e8eef7" font-size="12" font-family="monospace" id="标签">高 120 · 精力 240</text>
+        </g>
+      </g>
+      <text x="12" y="410" fill="#93a3ba" font-size="11" font-family="monospace" id="脚注">低空穿石柱区 0~45 像素 · 中空云柱区 60~100 像素</text>
+    </svg>
+    <div class="keys" style="margin-top:8px">
+      <button id="btnStart">起飞(开始这一局)</button>
+      <button id="btnReset">重开一局</button>
+      <span class="note">按键:<b>↑ / W</b> 抬头爬升(付精力) · <b>↓ / S</b> 低头俯冲 · 不按键 = 慢慢往下掉 · <b>空格</b> 落地后再起飞(付门票)</span>
+    </div>
+    <div class="keys" style="margin-top:8px">
+      <button data-preset="1">引导一:只飞一趟,看这一趟多远</button>
+      <button data-preset="2">引导二:低空穿石柱,看撞一下掉多少高度</button>
+      <button data-preset="3">引导三:每日一风跑一局(今天所有人和你同一阵风)</button>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="panel">
+      <h2>这一局的实时状态</h2>
+      <div class="stat" id="stat"></div>
+    </div>
+
+    <div class="panel">
+      <h2>手感旋钮(轮四十四判断①:先把手感常量做成可调)</h2>
+      <div class="row"><label>每拍掉高(滑翔中每一拍掉多少像素高度)</label><input id="k掉高" type="range" min="1" max="8" step="0.5"><output id="o掉高"></output></div>
+      <div class="row"><label>翼档 = 每一拍换到多少前进</label><select id="k翼">
+        <option value="2">轻翼 汇率 2(每一拍均距 1.69 像素)</option>
+        <option value="4" selected>中翼 汇率 4(每一拍均距 2.40 像素)</option>
+        <option value="8">重翼 汇率 8(每一拍均距 3.90 像素)</option>
+      </select></div>
+      <div class="row"><label>空中精力(一局带多少拍)</label><input id="k精力" type="range" min="60" max="400" step="20"><output id="o精力"></output></div>
+      <div class="row"><label>抬头每一拍换回多少高度</label><input id="k升率" type="range" min="2" max="12" step="0.5"><output id="o升率"></output></div>
+      <div class="row"><label>撞一下掉多少高度(不死)</label><input id="k撞击" type="range" min="0" max="60" step="2"><output id="o撞击"></output></div>
+      <div class="row"><label>落地再起飞门票(扣几拍精力)</label><input id="k门票" type="range" min="0" max="8" step="1"><output id="o门票"></output></div>
+      <div class="row"><label>摔死高度(掉超过就死)</label><input id="k摔死" type="range" min="0" max="120" step="5"><output id="o摔死"></output></div>
+      <div class="row"><label>名山起点</label><select id="k山">
+        <option value="0">平地(0 像素)</option>
+        <option value="25">黄山 1864 米 → 25 像素</option>
+        <option value="51">富士山 3776 米 → 51 像素</option>
+        <option value="111">卓奥友峰 8185 米 → 111 像素</option>
+        <option value="120" selected>珠峰 8848 米 → 120 像素(= 升限,开局直接滑)</option>
+      </select></div>
+    </div>
+
+    <div class="panel">
+      <h2>今天的风与本地最好成绩</h2>
+      <div class="stat" id="best"></div>
+      <p class="note">每日一风 = 用今天的日期当随机种子,柱子的位置和风力都由它定,所以同一天每个人的局面一样 —— 这里只在本机记成绩,没有联网排行。</p>
+    </div>
+
+    <div class="panel">
+      <h2>每一趟的账(每一趟落地或摔死打一行)</h2>
+      <pre class="log" id="log"></pre>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="panel" style="flex:1 1 100%">
+    <h2>这个原型在量什么、以及哪些数不是真的</h2>
+    <p class="note">
+      量的是三件事:①<b>「在空中待多久」能不能靠手感改</b>(每拍掉高与抬头换高度都做成旋钮了 —— 机器里这一项恒定 59 拍、没有旋钮);
+      ②<b>「撞一下掉高度但不死」这一层接得顺不顺</b>(掉高度直接吃掉这一趟飞了多远,所以躲避失败第一次能被同一个数量到);
+      ③<b>按高度分层的取舍是否成立</b>(贴山峰穿石柱能拿躲避分,高空飞得远看得阔但躲不到东西 —— 同一趟做不到两者都要)。
+    </p>
+    <p class="note">
+      <span class="tag">不是真的:</span>每拍掉高、升限 120 像素、汇率 2/4/8、1 像素 ≈ 73.7 米 都是本机器自己拍的常量,王国之泪滑翔能飞多远、能飞多久没有公开读数;
+      「约合米」是名义换算,真正可读的是「在空中的拍」与趟数;「视野变换」在这里只做了远近视差当代理读数,能不能让人觉得爽必须靠真人试玩,机器量不到;
+      柱子位置与风力不是关卡设计,是按日期生成的临时占位。
+    </p>
+  </div>
+</div>
+
+<script>
+// 临时原型:单文件、无构建、无常驻服务。持久化只有「本地最好成绩」这一处,键名带 PROTOTYPE 字样,清掉即可。
+'use strict';
+
+// —— 常量与口径:全部来自本机器(研究报告轮四十~四十三),不是任何公开读数 ——
+const 升限 = 120;                       // 最高升多高(像素)
+const 下落 = 8;                          // 没有升力时每一拍掉多少像素(机器口径)
+const 每拍米 = 73.7;                     // 1 机器像素 ≈ 73.7 米(珠峰 8848 米 = 120 像素那套名义换算)
+const 拍每秒 = 30;                       // 机器里一拍 = 0.1 秒;试玩版按 30 拍/秒跑,一局 900 拍 ≈ 30 秒
+const 局长拍 = 900;
+
+// 屏幕尺度:高度与水平各一套,为了看得清(记录的数字仍是机器像素)
+const 高尺 = 2.3, 水尺 = 5.0;
+const 地面Y = 372;
+
+const K = { 掉高:3, 翼:4, 精力:240, 升率:6, 撞击:16, 门票:2, 摔死:60, 山:120 };
+
+// —— 每日一风:日期当随机种子,同一天所有人的局面一样 ——
+function 今天种子() { const d = new Date(); return d.getFullYear()*10000 + (d.getMonth()+1)*100 + d.getDate(); }
+function 随机器(种子) {                       // 不依赖 Math.random,保证同一天重开局面一样
+  let s = 种子 % 2147483647; if (s <= 0) s += 2147483646;
+  return () => { s = (s * 48271) % 2147483647; return (s - 1) / 2147483646; };
+}
+const 日 = 今天种子();
+const 风种子 = 随机器(日);
+const 风力 = (风种子() * 2 - 1) * 0.9;        // 每一拍给水平速度的加减速(机器像素/拍),可正可负
+const 风摆幅 = 0.35 + 风种子() * 0.5;         // 风在一局里摆动的幅度
+
+// 石柱与云柱:按日期生成,低空区(0~45 像素)放要穿的石柱,中空区(60~100)放云柱当参照物
+function 造场() {
+  const r = 随机器(日 * 7 + 13), 柱 = [];
+  for (let i =0; i < 90; i++) {
+    const x = 120 + i * 70 + r() * 45;   // 每隔约 70 机器像素一根(中翼每一拍约 2.4 像素,七八拍遇一根)
+    const 类 = r() < 0.62 ? '石柱' : '云柱';
+    const 高 = 类 === '石柱' ? 18 + r() * 27 : 60 + r() * 40;   // 石柱顶到 18~45 像素高、云柱 60~100
+    const 宽 = 类 === '石柱' ? 14 + r() * 10 : 22 + r() * 16;
+    柱.push({ x, 高, 宽, 类, 穿过:0, 撞过:0 });
+  }
+  return 柱;
+}
+let 柱 = 造场();
+
+// —— 状态 ——
+let a = null, 跑着 = false, 累计 = { 趟:0, 距:0, 拍:0, 撞:0, 穿:0 }, 死 = null, 局拍 = 0, 日志 = [];
+const 键 = { 抬头:false, 低头:false };
+
+function 新局() {
+  a = { x:0, 高:K.山, 精力:K.精力, 滑翔中:(K.山 >= 升限 && K.翼 > 0) ? 1 : 0,
+        趟拍:0, 趟距:0, 趟最高:K.山, 坠落起:0, 起飞余拍:0, 落地:0, 再飞:0, 本趟撞击:0, 本趟穿:0, 活:true, 风:0 };
+  累计 = { 趟:0, 距:0, 拍:0, 撞:0, 穿:0 }; 死 = null; 局拍 = 0; 柱 = 造场(); 造场节点(); 日志 = [];
+  印(`局开始 · ${日} 的风 = ${风力 >= 0 ? '顺风' : '逆风'} ${风力.toFixed(2)} 像素/拍 · 名山起点 ${K.山} 像素 · 精力 ${K.精力} 拍 · 翼档 ${K.翼}`);
+}
+
+function 印(s) { 日志.push(s); if (日志.length > 220) 日志.shift(); document.getElementById('log').textContent = 日志.join('\n'); }
+
+function 收一趟(原因) {
+  if (!a || a.趟拍 === 0 && a.落地) return;
+  累计.趟++; 累计.距 += a.趟距; 累计.拍 += a.趟拍; 累计.撞 += a.本趟撞击; 累计.穿 += a.本趟穿;
+  印(`第 ${累计.趟} 趟收掉(${原因}) · 待了 ${a.趟拍} 拍 ≈ ${(a.趟拍/10).toFixed(1)} 秒 · 飞了 ${a.趟距.toFixed(0)} 像素(名义 ${Math.round(a.趟距*每拍米)} 米) · 最高 ${a.趟最高.toFixed(0)} 像素 · 撞 ${a.本趟撞击} 次 · 低空穿过 ${a.本趟穿} 根`);
+  a.趟拍 = 0; a.趟距 = 0; a.本趟撞击 = 0; a.本趟穿 = 0; a.坠落起 = 0; a.落地 = 1;
+}
+
+function 一拍() {
+  if (!a || !a.活) return;
+  局拍++;
+  a.风 = 风力 + Math.sin(局拍 / 90) * 风摆幅;
+  if (a.起飞余拍 > 0 && a.高 > 0) { a.高 = Math.min(升限, a.高 + 3); a.起飞余拍--; }   // 刚起飞那几拍给一点升力,不然落地→起飞→立刻落地会刷出几百趟
+  const 前 = a.滑翔中 ? K.翼 * (a.高 / 升限) + a.风 : (a.高 > 0 ? 0.9 + a.风 : 0.6 + a.风);   // 空中也有点前进,落地前进很小
+  const 旧高 = a.高;
+  const 精力够 = a.精力 > 0;
+
+  if (a.滑翔中 && 精力够 && a.高 > 0) {          // 滑翔:用高度换前进,每一拍掉 掉高 像素
+    if (键.抬头) { a.高 = Math.min(升限, a.高 + K.升率); a.精力 -= 2; }   // 滑翔中抬头 = 换回高度,付双倍精力(轮四十三判断②:抬头要付精力)
+    else { a.高 = Math.max(0, a.高 - K.掉高); a.精力 -= 1; }
+    if (a.高 <= 0) a.滑翔中 = 0;
+  } else if (键.抬头 && 精力够 && a.高 < 升限) { // 不在滑翔时抬头 = 爬升;顶到升限自动转成滑翔
+    a.高 = Math.min(升限, a.高 + K.升率); a.精力 -= 1;
+    if (a.高 >= 升限 && K.翼 > 0) a.滑翔中 = 1;
+  } else if (键.低头 && a.高 > 0) {              // 俯冲:掉得快,顺便换一点前进
+    a.高 = Math.max(0, a.高 - 下落 * 0.8); if (精力够) a.精力 -= 1;
+  } else if (a.高 > 0) {                          // 没有升力(精力用完或不爬不滑):往下掉
+    a.坠落起 = Math.max(a.坠落起, 旧高);           // 摔死只看「从多高掉下来」那一段的起点,不看整趟最高 —— 否则名山起点必死
+    a.高 = Math.max(0, a.高 - 下落);
+  } else if (a.落地 && K.门票 === 0 && 精力够) {  // 门票 0 = 落地自动再起飞(机器那条「100.0% 自动重飞」的写法,试玩版照出来)
+    a.高 = 12; a.起飞余拍 = 10; a.再飞++; a.滑翔中 = 0;
+  }
+  a.x += 前;                                     // 前进按机器像素记账(画面按 水尺 放大)
+  a.趟距 += Math.hypot(前, a.高 - 旧高);          // 照机器口径:每拍位移的直线长度,含上下分量
+  if (a.高 > 0) a.趟拍++;
+  a.趟最高 = Math.max(a.趟最高, a.高);
+
+  // 撞击:掉高度但不死(这一层机器里还没有 —— 空中目前只有「掉超过 60 像素摔死」一种死法)
+  for (const c of 柱) {
+    if (c.类 === '石柱' && !c.撞过 && Math.abs(a.x - c.x) < c.宽 / 2 + 8 && a.高 < c.高) {
+      a.高 = Math.max(0, a.高 - K.撞击); a.精力 -= 6; a.本趟撞击++;
+      c.撞过 = 1;                                 // 撞过的柱子留在场上(标灰),免得场地越撞越空
+      印(`撞 ${c.类} · 掉 ${K.撞击} 像素高度、扣 6 拍精力(现在 ${a.精力})`);
+    }
+    if (c.类 === '石柱' && !c.穿过 && Math.abs(a.x - c.x) < c.宽 / 2 + 8 && a.高 >= c.高 && a.高 <= c.高 + 34) {
+      c.穿过 = 1; a.本趟穿++;                     // 低空擦顶穿过 = 躲避分
+    }
+  }
+
+  if (a.高 <= 0 && a.趟拍 > 0) {                  // 落地
+    const 坠落 = a.坠落起;
+    if (K.摔死 > 0 && 坠落 > K.摔死) { a.活 = false; 死 = `摔死:从 ${坠落.toFixed(0)} 像素掉下 > 摔死线 ${K.摔死}`; 收一趟('摔死'); 印(`${死} · 这一局结束`); }
+    else { 收一趟('落地'); if (K.门票 > 0 && a.精力 >= K.门票) 印(`落地了 · 按空格可再起飞(门票 ${K.门票} 拍,剩 ${a.精力} 拍)`); }
+  }
+  if (局拍 >= 局长拍) { a.活 = false; 死 = '局满 900 拍'; 印('局满 900 拍,这一局结束'); }
+  if (a.精力 <= 0 && a.高 <= 0 && a.活) { a.活 = false; 死 = '精力用完且已落地'; 印('精力用完,这一局结束'); }
+}
+
+function 再飞() {                                  // 空格:主动再起飞,付门票
+  if (!a || !a.活 || !a.落地 || a.高 > 0) return;
+  if (a.精力 < K.门票) { 印(`精力不够付门票 ${K.门票} 拍(剩 ${a.精力}),再飞不起来`); return; }
+  a.精力 -= K.门票; a.高 = 12; a.起飞余拍 = 10; a.落地 = 0; a.再飞++; a.滑翔中 = 0; 印(`再起飞(扣门票 ${K.门票} 拍,剩 ${a.精力})`);
+}
+
+// —— 画面:全部走 SVG 元素属性,不用 canvas —— 静态预览面板里 canvas 常常不画,SVG 元素一定能显示
+const 取 = id => document.getElementById(id);
+const 世界 = 取('世界'), 玩家 = 取('玩家'), 柱层 = 取('柱层'), 远景 = 取('远景'), 云层 = 取('云层'),
+      名山 = 取('名山'), 标签 = 取('标签'), 脚注 = 取('脚注'), 天0 = 取('天0'), 天1 = 取('天1'), 低空带 = 取('低空带');
+let 柱节点 = [];
+function 造场节点() {                       // 柱子位置由今天的日期定,换场时建一次节点
+  let s = '';
+  for (const c of 柱) {
+    const x = c.x * 水尺, 顶 = 地面Y - c.高 * 高尺;
+    s += c.类 === '石柱'
+      ? `<rect x="${(x - c.宽*1.6/2).toFixed(1)}" y="${顶.toFixed(1)}" width="${(c.宽*1.6).toFixed(1)}" height="${(地面Y - 顶).toFixed(1)}" fill="#a56f38"></rect>`
+      : `<circle cx="${x.toFixed(1)}" cy="${顶.toFixed(1)}" r="${(c.宽*2.2/2).toFixed(1)}" fill="rgba(190,210,235,.34)"></circle>`;
+  }
+  柱层.innerHTML = s;
+  柱节点 = Array.from(柱层.children);
+}
+function 画() {
+  const 相机X = a ? a.x * 水尺 - 240 : 0;
+  const 高度比 = a ? a.高 / 升限 : 0;
+  世界.setAttribute('transform', `translate(${(-相机X).toFixed(1)},0)`);
+  远景.setAttribute('transform', `translate(${(-相机X * (0.18 + 高度比 * 0.1)).toFixed(1)},0)`);
+  云层.setAttribute('transform', `translate(${(-相机X * 0.4).toFixed(1)},0)`);
+  远景.setAttribute('opacity', (0.2 + 高度比 * 0.45).toFixed(2));           // 越高远山越清楚(「视野变换」的代理读数)
+  天0.setAttribute('stop-color', `rgb(${(12 + 高度比*44)|0},${(18 + 高度比*60)|0},${(30 + 高度比*80)|0})`);
+  天1.setAttribute('stop-color', `rgb(${(20 + 高度比*22)|0},${(26 + 高度比*34)|0},${(40 + 高度比*46)|0})`);
+  低空带.setAttribute('opacity', 0.9);
+  名山.setAttribute('points', `-190,372 0,${(地面Y - K.山 * 高尺).toFixed(1)} 190,372`);
+  名山.setAttribute('opacity', K.山 > 0 ? 1 : 0);
+  玩家.setAttribute('transform', `translate(${a ? (a.x * 水尺).toFixed(1) : 0},${(地面Y - (a ? a.高 : 0) * 高尺).toFixed(1)})`);
+  玩家.setAttribute('opacity', a && a.活 ? 1 : 0.55);
+  标签.textContent = a ? `高 ${a.高.toFixed(0)} · 精力 ${a.精力}` : '';
+  脚注.textContent = `今天 ${日} 的风:${风力.toFixed(2)} 像素/拍 · 低空穿石柱区 0~45 像素 · 中空云柱区 60~100 像素${死 ? ' · ' + 死 : ''}`;
+  for (let i = 0; i < 柱.length; i++) {
+    const c = 柱[i], el = 柱节点[i]; if (!el) continue;
+    el.setAttribute('fill', c.类 === '石柱' ? (c.撞过 ? '#5d6f82' : (c.穿过 ? '#7fa3c4' : '#a56f38')) : 'rgba(190,210,235,.34)');
+  }
+}
+
+// —— 状态面板与本地最好成绩 ——
+function 面板() {
+  const s = document.getElementById('stat');
+  const 飞 = a ? a.趟拍 : 0;
+  s.innerHTML = [
+    ['状态', a ? (a.活 ? (a.高 > 0 ? (a.滑翔中 ? '滑翔中' : (键.抬头 ? '爬升中' : '滞空')) : (a.落地 ? '在地面' : '在地面')) : '已结束') : '没开始'],
+    ['高度', a ? a.高.toFixed(0) + ' 像素(升限 120)' : '-'],
+    ['精力剩', a ? a.精力 + ' 拍' : '-'],
+    ['这一趟待了', 飞 + ' 拍 ≈ ' + (飞/10).toFixed(1) + ' 秒'],
+    ['这一趟飞了', a ? a.趟距.toFixed(0) + ' 像素(名义 ' + Math.round(a.趟距*每拍米) + ' 米)' : '-'],
+    ['这一局累计', 累计.距.toFixed(0) + ' 像素 / ' + 累计.趟 + ' 趟 / 空中 ' + 累计.拍 + ' 拍'],
+    ['撞击 / 低空穿过', 累计.撞 + ' 次 / ' + 累计.穿 + ' 根'],
+    ['局拍', 局拍 + ' / ' + 局长拍 + (死 ? ' · ' + 死 : '')],
+  ].map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
+}
+function 存成绩() {
+  if (!a || a.活) return;
+  const 键名 = 'PROTOTYPE-名山滑翔-最好成绩';
+  let 表 = {}; try { 表 = JSON.parse(localStorage.getItem(键名) || '{}'); } catch (e) {}
+  const k = '山' + K.山;
+  const 新 = { 距: Math.round(累计.距), 趟: 累计.趟, 穿: 累计.穿, 风: 风力.toFixed(2), 日 };
+  if (!表[k] || 新.距 > 表[k].距) 表[k] = 新;
+  try { localStorage.setItem(键名, JSON.stringify(表)); } catch (e) {}
+  画成绩(表);
+}
+function 画成绩(表) {
+  const b = document.getElementById('best');
+  const 行 = Object.entries(表).map(([k, v]) => `<span>${k.replace('山','起点 ')} 像素</span><b>${v.距} 像素 / ${v.趟} 趟 / 穿 ${v.穿}</b>`);
+  行.unshift('<span>今天的风</span><b>' + 风力.toFixed(2) + ' 像素/拍</b>');
+  b.innerHTML = 行.join('');
+}
+try { 画成绩(JSON.parse(localStorage.getItem('PROTOTYPE-名山滑翔-最好成绩') || '{}')); } catch (e) {}
+
+// —— 旋钮绑定 ——
+const 绑 = (id, k, out) => {
+  const el = document.getElementById(id);
+  el.value = K[k];
+  const o = out ? document.getElementById(out) : null;
+  const 同步 = () => { K[k] = +el.value; if (o) o.textContent = el.value; };
+  el.addEventListener('input', 同步); 同步();
+};
+绑('k掉高', '掉高', 'o掉高'); 绑('k精力', '精力', 'o精力'); 绑('k升率', '升率', 'o升率');
+绑('k撞击', '撞击', 'o撞击'); 绑('k门票', '门票', 'o门票'); 绑('k摔死', '摔死', 'o摔死');
+document.getElementById('k翼').addEventListener('change', e => { K.翼 = +e.target.value; });
+document.getElementById('k山').addEventListener('change', e => { K.山 = +e.target.value; 新局(); });
+
+// —— 三段引导:预设好旋钮再开局,免得要自己调一堆 ——
+const 预设 = {
+  1: { 掉高:3, 翼:8, 精力:280, 升率:6, 撞击:0, 门票:0, 摔死:0, 山:120, 说明:'引导一:珠峰开局直接滑、汇率 8、不会摔死 —— 只看这一趟能飞多远(机器口径汇率 8 每拍均距 3.90 像素)' },
+  2: { 掉高:4, 翼:4, 精力:240, 升率:8, 撞击:24, 门票:2, 摔死:120, 山:51, 说明:'引导二:富士山起点、撞一下掉 24 像素高度但不死(摔死线拉到 120 = 不会摔死)—— 试「贴山峰躲避」到底值不值' },
+  3: { 掉高:3, 翼:4, 精力:240, 升率:6, 撞击:16, 门票:2, 摔死:60, 山:120, 说明:'引导三:默认口径 + 今天的风,跑满一局看趟数与累计距离' },
+};
+function 应用预设(n) {
+  const p = 预设[n];
+  for (const k of ['掉高','精力','升率','撞击','门票','摔死','山']) { K[k] = p[k]; const el = document.querySelector(`[id="k${k}"]`); if (el) el.value = p[k]; }
+  K.翼 = p.翼; document.getElementById('k翼').value = p.翼;
+  for (const [id, out] of [['k掉高','o掉高'],['k精力','o精力'],['k升率','o升率'],['k撞击','o撞击'],['k门票','o门票'],['k摔死','o摔死']]) {
+    const el = document.getElementById(id); document.getElementById(out).textContent = el.value;
+  }
+  印(p.说明); 新局();
+}
+document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => 应用预设(b.dataset.preset)));
+
+// —— 输入 ——
+document.getElementById('btnStart').addEventListener('click', () => { if (!a) 新局(); 跑着 = true; });
+document.getElementById('btnReset').addEventListener('click', () => { 新局(); 存成绩(); 跑着 = false; });
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') { 键.抬头 = true; e.preventDefault(); }
+  if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') { 键.低头 = true; e.preventDefault(); }
+  if (e.key === ' ') { if (!跑着) 跑着 = true; 再飞(); e.preventDefault(); }
+});
+addEventListener('keyup', e => {
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') 键.抬头 = false;
+  if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') 键.低头 = false;
+});
+
+// —— 主循环:用定时器而不是 requestAnimationFrame —— 静态预览面板不泵动画帧,只用 rAF 会画不出画面
+let 上次 = (typeof performance !== 'undefined' ? performance.now() : Date.now()), 余拍 = 0;
+setInterval(() => {
+  const t = (typeof performance !== 'undefined' ? performance.now() : Date.now()), dt = (t - 上次) / 1000; 上次 = t;
+  if (跑着 && a && a.活) {
+    余拍 += dt * 拍每秒;
+    if (余拍 > 8) 余拍 = 8;                        // 面板切到后台时别攒一堆拍再一次性跑
+    while (余拍 >= 1) { 一拍(); 余拍 -= 1; }
+    if (a && !a.活) { 跑着 = false; 存成绩(); }
+  }
+  画(); 面板();
+}, 1000 / 30);
+新局();
+画(); 面板();                                       // 载入就先画一帧,不动也能看到山与滑翔者
+</script>
+</body>
+</html>
